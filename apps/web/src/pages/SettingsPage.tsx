@@ -6,7 +6,7 @@
 import { useEffect, useState } from "react";
 import { api, messageOf } from "../api";
 import { refreshJobMatching, useJobMatchingEnabled } from "../jobMatching";
-import { Button, Card, Message } from "../ui";
+import { Button, Card, fmtDateTime, Message } from "../ui";
 
 type Settings = { retentionYears: number; auditRetentionYears: number };
 type Employer = { name: string; address: string; phone: string; representativeName: string; noticesFrom: string };
@@ -38,6 +38,103 @@ function JobMatchingCard() {
         {enabled ? "無効にする" : "有効にする"}
       </Button>
       <span className="sub"> 今: {enabled ? "有効" : "無効"}</span>
+    </Card>
+  );
+}
+
+type StatusCodeRow = Awaited<ReturnType<typeof api.statusCodes.list.query>>[number];
+
+/** 第2世代の在留資格コード → 名称(カードの登録で覚えたもの) */
+function StatusCodesCard() {
+  const [rows, setRows] = useState<StatusCodeRow[] | null>(null);
+  const [edit, setEdit] = useState<Record<string, string>>({});
+  const [busy, setBusy] = useState<string | null>(null);
+  const [msg, setMsg] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const load = () => api.statusCodes.list.query().then(setRows, (e) => setError(messageOf(e)));
+  useEffect(() => {
+    void load();
+  }, []);
+  async function rename(code: string) {
+    setBusy(code);
+    try {
+      const r = await api.statusCodes.rename.mutate({ code, name: edit[code] ?? "" });
+      setMsg(`${code} の名称を直しました(カード ${r.updatedCards} 枚に反映)`);
+      setError(null);
+      setEdit((e) => {
+        const { [code]: _, ...rest } = e;
+        return rest;
+      });
+      await load();
+    } catch (e) {
+      setError(messageOf(e));
+    } finally {
+      setBusy(null);
+    }
+  }
+  async function remove(code: string) {
+    if (!window.confirm(`${code} の対応を削除しますか?(登録済みのカードの名称は変わりません。次から同じコードのカードに名称が自動で入らなくなります)`)) return;
+    setBusy(code);
+    try {
+      await api.statusCodes.remove.mutate({ code });
+      setMsg(`${code} の対応を削除しました`);
+      setError(null);
+      await load();
+    } catch (e) {
+      setError(messageOf(e));
+    } finally {
+      setBusy(null);
+    }
+  }
+  return (
+    <Card title="在留資格コードの名称(第2世代のカード)">
+      <p className="sub">
+        第2世代の在留カードの IC は、在留資格をコード(例: T630100000)で記録しています。カードの登録や記載事項の修正で券面の表記(例: 定住者)を入れると、コードと組で覚え、次から同じコードのカードに名称が自動で入ります。
+        入管庁のコード表を使った正式な対応が入るまでのつなぎです。間違って覚えたときは、ここで直すか削除してください(名称を直すと、前の名称のままのカードも直ります)。
+      </p>
+      <Message text={error} />
+      <Message text={msg} tone="ok" />
+      {rows && rows.length === 0 && <p className="sub">まだありません。</p>}
+      {rows && rows.length > 0 && (
+        <table>
+          <thead>
+            <tr>
+              <th>コード</th>
+              <th>名称</th>
+              <th>カード</th>
+              <th>最終更新</th>
+              <th />
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.code}>
+                <td>
+                  <code>{r.code}</code>
+                </td>
+                <td>
+                  <input value={edit[r.code] ?? r.name} onChange={(e) => setEdit({ ...edit, [r.code]: e.target.value })} maxLength={50} />
+                </td>
+                <td>{r.cards} 枚</td>
+                <td className="sub">
+                  {fmtDateTime(r.updatedAt)}
+                  {r.updatedByEmail ? ` ${r.updatedByEmail}` : ""}
+                </td>
+                <td>
+                  <div className="row">
+                    <Button busy={busy === r.code} disabled={(edit[r.code] ?? r.name).trim() === r.name || !(edit[r.code] ?? "").trim()} onClick={() => void rename(r.code)}>
+                      名称を直す
+                    </Button>
+                    <Button kind="secondary" busy={busy === r.code} onClick={() => void remove(r.code)}>
+                      削除
+                    </Button>
+                  </div>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
     </Card>
   );
 }
@@ -177,6 +274,7 @@ export function SettingsPage() {
             </div>
           </Card>
           <EmployerCard />
+          <StatusCodesCard />
           <JobMatchingCard />
           <Card title="監査ログの保存期間">
             <p className="sub">

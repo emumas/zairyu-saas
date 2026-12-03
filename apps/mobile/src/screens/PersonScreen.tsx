@@ -190,7 +190,7 @@ export function PersonScreen({
                 {cur.addressWrittenAt ? `(${cur.addressWrittenAt} 記載)` : ""}
               </Text>
             )}
-            <Row k="在留資格" v={cur.statusOfResidence ?? "—"} />
+            <Row k="在留資格" v={cur.statusCode && cur.statusOfResidence !== cur.statusCode ? `${cur.statusOfResidence}(IC のコード ${cur.statusCode})` : (cur.statusOfResidence ?? "—")} />
             {cur.periodOfStay && <Row k="在留期間" v={cur.periodOfStay} />}
             {cur.permittedAt && <Row k="許可年月日" v={cur.permittedAt} />}
             <Row k="在留期間満了日" v={cur.expiryDate ?? "—"} />

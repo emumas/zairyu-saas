@@ -148,7 +148,11 @@ export function CardWizard({
       // 旧様式は IC に文字情報が無いので、表面の読み取り結果を入力欄に入れておく(第2世代は IC の値を使う)
       if (v.format === "legacy") prefillFromFront();
       // 第2世代の在留資格はコードなので、名称は券面の表記(表面の読み取り)を下書きにする
-      else if (isStatusCode(v.fields.statusOfResidence) && frontOcr?.statusOfResidence) setManual((m) => ({ ...m, statusOfResidence: m.statusOfResidence ?? frontOcr.statusOfResidence }));
+      // (以前の登録で覚えた名称があればそちらを優先。サーバーも名称が無ければ覚えた名称で保存する)
+      else if (isStatusCode(v.fields.statusOfResidence)) {
+        const draft = v.statusCodeName ?? frontOcr?.statusOfResidence ?? null;
+        if (draft) setManual((m) => ({ ...m, statusOfResidence: m.statusOfResidence ?? draft }));
+      }
       // 第2世代: IC の住居地イメージを端末内で読む(画像は外部に送らない)
       if (v.icAddressImage) {
         const a = await recognizeIcAddressImage(v.icAddressImage.data);
@@ -392,7 +396,9 @@ export function CardWizard({
                           placeholder="技術・人文知識・国際業務"
                         />
                         <Text style={{ color: color.sub }}>
-                          第2世代のカードの IC は在留資格をコードで記録しています。名称への対応表が入るまでは、券面の表記を入れてください(表面の読み取り結果を入れています)。空欄ならコードのまま登録します。
+                          {verify.statusCodeName
+                            ? `このコードは以前の登録で「${verify.statusCodeName}」と入力されています(その名称を入れています)。券面と違えば直してください。`
+                            : "第2世代のカードの IC は在留資格をコードで記録しています。券面の表記を入れてください(表面の読み取り結果を入れています)。入れた名称はコードと組で覚え、次から同じコードのカードに自動で入ります。空欄ならコードのまま登録します。"}
                         </Text>
                       </>
                     )}

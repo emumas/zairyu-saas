@@ -379,6 +379,8 @@ export const residenceCards = pgTable(
     /** 裏面に住居地が記載された日(IC の裏面追記の日付) */
     addressWrittenAt: date("address_written_at"),
     statusOfResidence: text("status_of_residence"),
+    /** 第2世代・特定: IC の在留資格コード(英数字 10 桁)。名称は status_of_residence に入れる */
+    statusCode: text("status_code"),
     periodOfStay: text("period_of_stay"),
     permissionType: text("permission_type"),
     permittedAt: date("permitted_at"),
@@ -754,4 +756,21 @@ export const jobChecks = pgTable(
     checkedAt: timestamp("checked_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [index("job_checks_person_idx").on(t.tenantId, t.personId, t.checkedAt), check("job_checks_result_ck", sql`${t.result} in ('ok', 'concern')`)],
+);
+
+/**
+ * 第2世代・特定の在留資格コード(IC)→ 名称の対応(テナントごとに学習)。
+ * 登録時・記載事項の修正で券面の表記を入れたときに覚え、同じコードのカードの下書きに使う。
+ * 入管庁のコード表データが入るまでのつなぎ
+ */
+export const statusCodeNames = pgTable(
+  "status_code_names",
+  {
+    tenantId: tenantId(),
+    code: text("code").notNull(),
+    name: text("name").notNull(),
+    updatedBy: uuid("updated_by").references(() => users.id),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.tenantId, t.code] })],
 );

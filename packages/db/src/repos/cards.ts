@@ -76,6 +76,7 @@ export async function listCardsForPerson(tx: Tx, personId: string) {
       cardFormat: residenceCards.cardFormat,
       cardKind: residenceCards.cardKind,
       statusOfResidence: residenceCards.statusOfResidence,
+      statusCode: residenceCards.statusCode,
       periodOfStay: residenceCards.periodOfStay,
       permissionType: residenceCards.permissionType,
       permittedAt: residenceCards.permittedAt,
@@ -143,6 +144,7 @@ export async function getCardWithSite(tx: Tx, cardId: string) {
       sex: residenceCards.sex,
       nationality: residenceCards.nationality,
       statusOfResidence: residenceCards.statusOfResidence,
+      statusCode: residenceCards.statusCode,
       expiryDate: residenceCards.expiryDate,
       cardValidUntil: residenceCards.cardValidUntil,
       workRestriction: residenceCards.workRestriction,
@@ -165,6 +167,7 @@ export type CardPatch = Partial<
     typeof residenceCards.$inferInsert,
     | "pendingApplication"
     | "pendingApplicationSince"
+    | "statusCode"
     | "outsideActivity"
     | "outsideActivityUntil"
     | "icVerified"

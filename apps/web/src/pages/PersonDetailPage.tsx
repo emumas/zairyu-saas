@@ -326,7 +326,10 @@ export function PersonDetailPage() {
                   )}
                 </dd>
                 <dt>在留資格</dt>
-                <dd>{cur.statusOfResidence ?? "—"}</dd>
+                <dd>
+                  {cur.statusOfResidence ?? "—"}
+                  {cur.statusCode && cur.statusOfResidence !== cur.statusCode && <span className="sub">(IC のコード {cur.statusCode})</span>}
+                </dd>
                 {cur.periodOfStay && (
                   <>
                     <dt>在留期間</dt>

@@ -24,6 +24,9 @@ import {
   lookupPostalCode,
   listCardsForPerson,
   replaceCurrentCard,
+  getStatusCodeName,
+  learnStatusCodeName,
+  type AuditEntry,
   type Tx,
 } from "@zairyu/db";
 import { isStatusCode, normalizeCardNumberInput, workRestrictionFromStatus, cardDetailsUpdateInput, cardPhotoReplaceInput, cardRegisterInput, cardVerifyInput, RETIRE_REASON_LABEL, RETIRE_REASONS, type RetireReason, icReadPayload, jstDate, needsReviewNotice } from "@zairyu/shared";
@@ -155,6 +158,12 @@ function assertNoSameCardConflict(matches: readonly SameCard[]) {
       message: `この在留カードは以前在籍していた方(${retired.siteName} ${retired.employeeCode})のものです${reason}。新しい登録者ではなく、その登録者を再入社にしてからカードを登録してください`,
     });
   }
+}
+
+/** 在留資格コードと名称の組を覚える(新しく入った・変わった、または名称を入れたカードがあれば監査ログに残す。値はコードと名称だけ) */
+async function learnStatusCode(ctx: { actor: Actor; audit: (tx: Tx, e: Omit<AuditEntry, "actorId" | "ip">) => Promise<void> }, tx: Tx, code: string, name: string) {
+  const r = await learnStatusCodeName(tx, code, name, ctx.actor.userId);
+  if (r.changed || r.filled > 0) await ctx.audit(tx, { action: "status_code.learn", targetType: "tenant", targetId: ctx.actor.tenantId, detail: { code, name, filledCards: r.filled } });
 }
 
 export const cardsRouter = router({
@@ -299,6 +308,8 @@ export const cardsRouter = router({
         icBackAddress: z.object({ address: z.string(), writtenAt: z.string().nullable() }).nullable(),
         /** 第2世代: IC の住居地イメージ(白い背景・拡大済みの PNG。端末内 OCR で住所を読み取り、見比べ用に表示する) */
         icAddressImage: z.object({ data: z.string(), width: z.number(), height: z.number() }).nullable(),
+        /** 第2世代: IC の在留資格コードについて、以前の登録で覚えた名称(無ければ null) */
+        statusCodeName: z.string().nullable(),
         /** 同じカード番号を持つほかの登録者(今のカード・過去のカード) */
         sameCard: z.array(sameCardOutput),
       }),
@@ -329,6 +340,8 @@ export const cardsRouter = router({
               () => null,
             )
           : null;
+        const statusCode = isStatusCode(ic.fields.statusOfResidence) ? ic.fields.statusOfResidence : null;
+        const statusCodeName = statusCode ? await getStatusCodeName(tx, statusCode) : null;
         const judged = judgeSignature(ic.signature);
         await ctx.audit(tx, {
           action: "card.ic_verify",
@@ -341,11 +354,12 @@ export const cardsRouter = router({
           signature: ic.signature,
           icVerified: judged.icVerified,
           needsReview: judged.needsReview,
-          fields: mergeFields(ic, input.manual),
+          fields: mergeFields(ic, { ...input.manual, statusOfResidence: input.manual.statusOfResidence ?? statusCodeName }),
           diffs: diffFields(ic, input.cardNumber, input.manual),
           icImages: icImages.flat(),
           icBackAddress: ic.backAddress,
           icAddressImage,
+          statusCodeName,
           sameCard,
         };
       }),
@@ -375,6 +389,9 @@ export const cardsRouter = router({
         throw new TRPCError({ code: "BAD_REQUEST", message: "IC を読み取れなかった理由を選んでください" });
       }
       const fields = mergeFields(ic, input.manual);
+      // 第2世代の在留資格コード。名称は券面の表記(入力)か、以前の登録で覚えた名称
+      const statusCode = ic && isStatusCode(ic.fields.statusOfResidence) ? ic.fields.statusOfResidence : null;
+      const enteredStatusName = statusCode && input.manual.statusOfResidence?.trim() && !isStatusCode(input.manual.statusOfResidence) ? input.manual.statusOfResidence.trim() : null;
       // 永住者には在留期間の満了日がない(券面の日付はカードの有効期限)。取り違えると期限切れを誤警告するため止める
       if (/永住者/.test(fields.statusOfResidence ?? "") && input.manual.expiryDate && !ic?.fields.expiryDate) {
         throw new TRPCError({ code: "BAD_REQUEST", message: "永住者には在留期間の満了日がありません。券面の日付は「カードの有効期限」として入力してください" });
@@ -408,6 +425,7 @@ export const cardsRouter = router({
         const today = jstDate(ctx.services.now());
         // 郵便番号: 入力が無ければ住居地から引く(1 つに決まったときだけ)
         const postalCode = input.manual.postalCode ?? (address ? (await lookupPostalCode(tx, address.address)).postalCode : null);
+        if (statusCode && !enteredStatusName) fields.statusOfResidence = (await getStatusCodeName(tx, statusCode)) ?? statusCode;
         const cardId = await replaceCurrentCard(tx, input.personId, {
           postalCode,
           cardFormat: ic?.format ?? "legacy",
@@ -418,11 +436,14 @@ export const cardsRouter = router({
           addressSource: address?.source ?? null,
           addressWrittenAt: address?.writtenAt ?? null,
           ...fields,
+          statusCode,
           pendingApplication: fields.pendingApplication ?? false,
           pendingApplicationSince: fields.pendingApplication ? today : null,
           icVerified: judged.icVerified,
           needsReview: judged.needsReview,
         });
+        // 入力した名称をコードと組にして覚える(同じコードの、名称がまだのカードにも入れる)
+        if (statusCode && enteredStatusName) await learnStatusCode(ctx, tx, statusCode, enteredStatusName);
         const filled = await fillPersonFromCard(tx, input.personId, { birthDate: fields.birthDate, nationality: fields.nationality });
         if (filled.length > 0) await ctx.audit(tx, { action: "person.update", targetType: "person", targetId: input.personId, detail: { via: "card_register", fields: filled } });
         for (const img of stored) {
@@ -480,6 +501,8 @@ export const cardsRouter = router({
           createdAt: z.date(),
           /** 在留カード番号(中ほどを伏せた表示。全桁は revealCardNumber で、監査ログに残る) */
           cardNumberMasked: z.string(),
+          /** 第2世代・特定: IC の在留資格コード(名称は statusOfResidence) */
+          statusCode: z.string().nullable(),
           /** 住居地(復号済み)。出どころ: ic_back / back_photo / front_photo / manual */
           address: z.string().nullable(),
           addressSource: z.string().nullable(),
@@ -565,6 +588,8 @@ export const cardsRouter = router({
         if (fromIc && icOnly.some((k) => input[k] !== undefined && !(k === "statusOfResidence" && statusNameFix && input.statusOfResidence))) {
           throw new TRPCError({ code: "BAD_REQUEST", message: "第2世代のカードの記載事項は IC の値を使うため変更できません" });
         }
+        // 在留資格の名称を入れたら、IC のコードを残して名称を覚える(更新のあとで行う)
+        const learnCode = statusNameFix && input.statusOfResidence && !isStatusCode(input.statusOfResidence) ? (card.statusCode ?? card.statusOfResidence!) : null;
         if (input.address !== undefined && card.addressSource === "ic_back") {
           throw new TRPCError({ code: "BAD_REQUEST", message: "IC の裏面記載から読み取った住居地は変更できません(IC の再検証で更新されます)" });
         }
@@ -613,7 +638,9 @@ export const cardsRouter = router({
           if (filled.length > 0) return { changed: filled.map((f) => `person.${f}`) };
           throw new TRPCError({ code: "BAD_REQUEST", message: "変更された項目がありません" });
         }
+        if (learnCode && patch.statusOfResidence) patch.statusCode = learnCode;
         await updateCard(tx, card.id, patch);
+        if (learnCode && patch.statusOfResidence) await learnStatusCode(ctx, tx, learnCode, patch.statusOfResidence);
         await insertVerification(tx, {
           cardId: card.id,
           method: "visual",

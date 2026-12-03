@@ -508,6 +508,63 @@ describe.skipIf(!url)("カード登録", () => {
     });
   });
 
+  describe("在留資格コードの学習(第2世代)", () => {
+    const CODE = "T630100000";
+    const gen2 = (n: string) => icPayload({ format: "gen2", kind: "residence", signer: ec, cardNumber: n, items: { C9: CODE } });
+
+    it("名称を入れて登録すると覚え、名称がまだのカードにも入れる。次のカードでは下書き・自動で入る", async () => {
+      // 1 枚目: 名称なし → コードのまま
+      const p1 = await newPerson("SC01");
+      const { cardId: c1 } = await tokyoAdmin.cards.register({ personId: p1, cardNumber: "AB20000001CD", ic: gen2("AB20000001CD"), manual: {} });
+      let [card] = await tokyoAdmin.cards.listForPerson({ personId: p1 });
+      expect(card).toMatchObject({ id: c1, statusOfResidence: CODE, statusCode: CODE });
+      expect((await tokyoAdmin.cards.verifyIcRead({ cardNumber: "AB20000002CD", ic: gen2("AB20000002CD"), manual: {} })).statusCodeName).toBeNull();
+
+      // 2 枚目: 券面の表記を入れて登録 → 覚えて、1 枚目にも名称が入る
+      const p2 = await newPerson("SC02");
+      await tokyoAdmin.cards.register({ personId: p2, cardNumber: "AB20000002CD", ic: gen2("AB20000002CD"), manual: { statusOfResidence: "定住者" } });
+      [card] = await tokyoAdmin.cards.listForPerson({ personId: p2 });
+      expect(card).toMatchObject({ statusOfResidence: "定住者", statusCode: CODE });
+      [card] = await tokyoAdmin.cards.listForPerson({ personId: p1 });
+      expect(card).toMatchObject({ statusOfResidence: "定住者", statusCode: CODE });
+      expect(await admin.statusCodes.list()).toEqual([expect.objectContaining({ code: CODE, name: "定住者", cards: 2 })]);
+
+      // 3 枚目: 照合で覚えた名称が返り、名称を入れずに登録しても名称になる
+      const v = await tokyoAdmin.cards.verifyIcRead({ cardNumber: "AB20000003CD", ic: gen2("AB20000003CD"), manual: {} });
+      expect(v.statusCodeName).toBe("定住者");
+      expect(v.fields.statusOfResidence).toBe("定住者");
+      const p3 = await newPerson("SC03");
+      await tokyoAdmin.cards.register({ personId: p3, cardNumber: "AB20000003CD", ic: gen2("AB20000003CD"), manual: {} });
+      [card] = await tokyoAdmin.cards.listForPerson({ personId: p3 });
+      expect(card).toMatchObject({ statusOfResidence: "定住者", statusCode: CODE });
+
+      // 名称を直すと、前の名称のままのカードも直る。削除してもカードの名称は残る
+      expect(await codeOf(tokyoAdmin.statusCodes.list())).toBe("FORBIDDEN");
+      expect((await admin.statusCodes.rename({ code: CODE, name: "定住者(テスト)" })).updatedCards).toBe(3);
+      [card] = await tokyoAdmin.cards.listForPerson({ personId: p3 });
+      expect(card!.statusOfResidence).toBe("定住者(テスト)");
+      await admin.statusCodes.remove({ code: CODE });
+      expect(await admin.statusCodes.list()).toEqual([]);
+      [card] = await tokyoAdmin.cards.listForPerson({ personId: p3 });
+      expect(card!.statusOfResidence).toBe("定住者(テスト)");
+    });
+
+    it("記載事項の修正で名称を入れても覚える", async () => {
+      const code = "T999900000";
+      const p = await newPerson("SC04");
+      const { cardId } = await tokyoAdmin.cards.register({
+        personId: p,
+        cardNumber: "AB20000004CD",
+        ic: icPayload({ format: "gen2", kind: "residence", signer: ec, cardNumber: "AB20000004CD", items: { C9: code } }),
+        manual: {},
+      });
+      await tokyoAdmin.cards.updateDetails({ cardId, statusOfResidence: "技術・人文知識・国際業務" });
+      const [card] = await tokyoAdmin.cards.listForPerson({ personId: p });
+      expect(card).toMatchObject({ statusOfResidence: "技術・人文知識・国際業務", statusCode: code });
+      expect((await admin.statusCodes.list()).find((r) => r.code === code)?.name).toBe("技術・人文知識・国際業務");
+    });
+  });
+
   describe("カード番号による同一人物の確認", () => {
     it("退職者のカード(過去のカードも)と同じ番号なら、前回の退職理由を示して再入社に誘導する", async () => {
       const old = await newPerson("SC1");
