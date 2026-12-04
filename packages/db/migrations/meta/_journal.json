@@ -239,6 +239,20 @@
       "when": 1796271921533,
       "tag": "0033_status_code_names_security",
       "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1796372429535,
+      "tag": "0034_csv_layouts",
+      "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "7",
+      "when": 1796372430225,
+      "tag": "0035_csv_layouts_security",
+      "breakpoints": true
     }
   ]
 }

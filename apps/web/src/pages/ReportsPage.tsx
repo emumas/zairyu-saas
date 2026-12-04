@@ -2,9 +2,10 @@
  * 確認履歴・監査ログの出力(1-14)。CSV はブラウザで組み立てて保存する。
  * PDF はブラウザの印刷機能で保存する(日本語フォントをサーバーに持たないため)。出力は監査ログに記録される
  */
-import { addDays, jstDate, toCsv } from "@zairyu/shared";
+import { addDays, csvTable, jstDate, toCsv } from "@zairyu/shared";
 import { useEffect, useState } from "react";
 import { api, messageOf } from "../api";
+import { useCsvLayout } from "../CsvLayout";
 import { downloadText } from "../download";
 import { DeclarationExportCard } from "./DeclarationExportCard";
 import { FORMAT_LABEL, METHOD_LABEL, RESULT_LABEL } from "../labels";
@@ -13,7 +14,20 @@ import { Button, Card, fmtDateTime, Message } from "../ui";
 type Site = Awaited<ReturnType<typeof api.org.sites.list.query>>[number];
 type VRow = Awaited<ReturnType<typeof api.reports.verifications.mutate>>["rows"][number];
 
+/** 印刷用の表の見出し(CSV は項目の並びの設定に従う) */
 const VERIFICATION_HEADER = ["確認日時", "社員番号", "氏名", "拠点", "カード様式", "確認方法", "結果", "確認者", "メモ"];
+/** CSV の行(項目のキーで渡す。並びは設定で決まる) */
+const verificationRecord = (r: VRow) => ({
+  performedAt: fmtDateTime(r.performedAt),
+  employeeCode: r.employeeCode,
+  personName: r.personName,
+  siteName: r.siteName,
+  cardFormat: FORMAT_LABEL[r.cardFormat as keyof typeof FORMAT_LABEL] ?? r.cardFormat,
+  method: METHOD_LABEL[r.method] ?? r.method,
+  result: RESULT_LABEL[r.result] ?? r.result,
+  performedBy: r.performedByEmail ?? "",
+  note: r.note ?? "",
+});
 const verificationCells = (r: VRow) => [
   fmtDateTime(r.performedAt),
   r.employeeCode,
@@ -35,6 +49,8 @@ export function ReportsPage() {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [printRows, setPrintRows] = useState<VRow[] | null>(null);
+  const vLayout = useCsvLayout("verifications");
+  const aLayout = useCsvLayout("audit_logs");
 
   useEffect(() => {
     api.org.sites.list.query().then(setSites, (e) => setError(messageOf(e)));
@@ -102,6 +118,7 @@ export function ReportsPage() {
         <Message text={error} />
         <Card title="確認履歴">
           <p className="sub">誰が・いつ・どの方法(IC 署名検証・失効照会・目視など)で在留カードを確認したかの記録です。</p>
+          {vLayout.control}
           <div className="row">
             <Button
               busy={busy === "vcsv"}
@@ -109,7 +126,7 @@ export function ReportsPage() {
               onClick={() =>
                 void run("vcsv", async () => {
                   const rows = await fetchVerifications();
-                  downloadText(`verifications_${suffix}.csv`, toCsv([VERIFICATION_HEADER, ...rows.map(verificationCells)]));
+                  downloadText(`verifications_${suffix}.csv`, toCsv(csvTable(vLayout.columns, rows.map(verificationRecord))));
                 })
               }
             >
@@ -128,6 +145,7 @@ export function ReportsPage() {
         <DeclarationExportCard siteId={siteId} suffix={jstDate(Date.now()).replaceAll("-", "")} />
         <Card title="監査ログ">
           <p className="sub">ログイン、登録者の変更、カード画像の閲覧、出力などの操作の記録です(値は含みません)。</p>
+          {aLayout.control}
           <Button
             busy={busy === "acsv"}
             disabled={!!busy}
@@ -136,10 +154,20 @@ export function ReportsPage() {
                 const { rows } = await api.reports.auditLogs.mutate({ period });
                 downloadText(
                   `audit_logs_${suffix}.csv`,
-                  toCsv([
-                    ["日時", "実施者", "操作", "対象の種類", "対象 ID", "詳細", "IP アドレス"],
-                    ...rows.map((r) => [fmtDateTime(r.at), r.actorEmail ?? "", r.action, r.targetType ?? "", r.targetId ?? "", r.detail ? JSON.stringify(r.detail) : "", r.ip ?? ""]),
-                  ]),
+                  toCsv(
+                    csvTable(
+                      aLayout.columns,
+                      rows.map((r) => ({
+                        at: fmtDateTime(r.at),
+                        actor: r.actorEmail ?? "",
+                        action: r.action,
+                        targetType: r.targetType ?? "",
+                        targetId: r.targetId ?? "",
+                        detail: r.detail ? JSON.stringify(r.detail) : "",
+                        ip: r.ip ?? "",
+                      })),
+                    ),
+                  ),
                 );
               })
             }

@@ -774,3 +774,21 @@ export const statusCodeNames = pgTable(
   },
   (t) => [primaryKey({ columns: [t.tenantId, t.code] })],
 );
+
+/** CSV 出力の項目の並び(会社ごとに名前を付けて保存。個人情報は含まない) */
+export const csvLayouts = pgTable(
+  "csv_layouts",
+  {
+    id: id(),
+    tenantId: tenantId(),
+    /** 出力の種類(@zairyu/shared の CSV_EXPORTS のキー) */
+    exportKey: text("export_key").notNull(),
+    name: text("name").notNull(),
+    /** [{ key, label }] の並び */
+    columns: jsonb("columns").$type<{ key: string; label: string }[]>().notNull(),
+    updatedBy: uuid("updated_by").references(() => users.id),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [uniqueIndex("csv_layouts_name_uq").on(t.tenantId, t.exportKey, t.name)],
+);

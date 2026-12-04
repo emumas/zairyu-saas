@@ -8,12 +8,14 @@ import {
   NOTICE_METHOD_LABEL,
   NOTICE_METHODS,
   NOTICE_STATUS_LABEL,
+  csvTable,
   toCsv,
   type NoticeMethod,
 } from "@zairyu/shared";
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router";
 import { api, messageOf } from "../api";
+import { useCsvLayout } from "../CsvLayout";
 import { downloadText } from "../download";
 import { Button, Card, Message } from "../ui";
 
@@ -296,6 +298,7 @@ export function NoticesPage() {
     null,
   );
   const [selected, setSelected] = useState<Item | null>(null);
+  const noticeLayout = useCsvLayout("notices");
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(() => {
@@ -324,39 +327,25 @@ export function NoticesPage() {
     if (!data) return;
     downloadText(
       `notices_${filter}_${jstDate(Date.now()).replaceAll("-", "")}.csv`,
-      toCsv([
-        [
-          "提出期限",
-          "社員番号",
-          "氏名",
-          "拠点",
-          "種類",
-          "日付",
-          "書式",
-          "状態",
-          "提出日",
-          "提出の方法",
-          "受付番号",
-          "空欄の項目",
-        ],
-        ...data.items.map((i) => [
-          i.dueDate,
-          i.employeeCode,
-          i.name,
-          i.siteName,
-          NOTICE_KIND_LABEL[i.kind],
-          i.eventDate,
-          i.form,
-          NOTICE_STATUS_LABEL[i.status],
-          i.record?.submittedOn ?? "",
-          i.record?.method
-            ? (NOTICE_METHOD_LABEL[i.record.method as NoticeMethod] ??
-              i.record.method)
-            : "",
-          i.record?.receiptNo ?? "",
-          i.missing.join("・"),
-        ]),
-      ]),
+      toCsv(
+        csvTable(
+          noticeLayout.columns,
+          data.items.map((i) => ({
+            dueDate: i.dueDate,
+            employeeCode: i.employeeCode,
+            name: i.name,
+            siteName: i.siteName,
+            kind: NOTICE_KIND_LABEL[i.kind],
+            eventDate: i.eventDate,
+            form: i.form,
+            status: NOTICE_STATUS_LABEL[i.status],
+            submittedOn: i.record?.submittedOn ?? "",
+            method: i.record?.method ? (NOTICE_METHOD_LABEL[i.record.method as NoticeMethod] ?? i.record.method) : "",
+            receiptNo: i.record?.receiptNo ?? "",
+            missing: i.missing.join("・"),
+          })),
+        ),
+      ),
     );
   }
 
@@ -414,6 +403,7 @@ export function NoticesPage() {
               </div>
             }
           >
+            {noticeLayout.control}
             {data.items.length === 0 ? (
               <p className="sub">該当する届出はありません。</p>
             ) : (

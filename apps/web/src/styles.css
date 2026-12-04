@@ -103,3 +103,7 @@ dd { margin: 0; }
 .w-conditional, .w-check { color: var(--warn); font-weight: 600; }
 .w-ng { color: var(--danger); font-weight: 600; }
 .work-level { font-size: 16pt; margin: 0 0 6px; }
+.csv-layout { margin: 4px 0 8px; }
+.csv-layout-editor { border: 1px solid var(--border); border-radius: 8px; padding: 12px; margin: 8px 0; }
+.csv-layout-editor td input:not([type="checkbox"]) { width: 100%; min-width: 120px; }
+.csv-layout-editor tr.muted td { color: var(--sub); }

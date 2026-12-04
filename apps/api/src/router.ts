@@ -20,6 +20,7 @@ import { workHoursRouter } from "./routers/workHours.js";
 import { noticesRouter } from "./routers/notices.js";
 import { jobsRouter } from "./routers/jobs.js";
 import { statusCodesRouter } from "./routers/statusCodes.js";
+import { csvLayoutsRouter } from "./routers/csvLayouts.js";
 import { publicProcedure, router } from "./trpc.js";
 
 export const appRouter = router({
@@ -41,6 +42,7 @@ export const appRouter = router({
   notices: noticesRouter,
   jobs: jobsRouter,
   statusCodes: statusCodesRouter,
+  csvLayouts: csvLayoutsRouter,
 
   health: publicProcedure.output(z.object({ status: z.literal("ok") })).query(() => ({ status: "ok" as const })),
 
